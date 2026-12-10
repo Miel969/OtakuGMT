@@ -9,8 +9,7 @@ export function radioMetadataPlugin(): Plugin {
     'jpop-powerplay': { host: 'kathy.torontocast.com', path: '/powerplay' },
     'asia-dream-japan': { host: 'quincy.torontocast.com', path: '/JapanHits' },
     'fm-setagaya': { host: 'fmsetagaya834.out.airtime.pro', path: '/fmsetagaya834_a' },
-    'gensokyo-radio-1': { host: 'stream.gensokyoradio.net', path: '/1/' },
-    'gensokyo-radio-3': { host: 'stream.gensokyoradio.net', path: '/3/' },
+    'listen-moe': { host: 'listen.moe', path: '/fallback' },
   };
 
   return {

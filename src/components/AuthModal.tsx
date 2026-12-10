@@ -1,17 +1,15 @@
 import React, { useState } from 'react';
-import { X, Sparkles, Heart, Lock, ShieldCheck } from 'lucide-react';
+import { X, Heart } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  pendingTrackTitle?: string;
   onSuccess: (username: string) => void;
 }
 
 export default function AuthModal({
   isOpen,
   onClose,
-  pendingTrackTitle,
   onSuccess,
 }: AuthModalProps) {
   const [isSignUp, setIsSignUp] = useState(true);
@@ -52,16 +50,9 @@ export default function AuthModal({
             {isSignUp ? 'Join the OtakuGMT Crew' : 'Welcome Back Otaku'}
           </h3>
 
-          {pendingTrackTitle ? (
-            <p className="text-xs text-purple-300 bg-purple-950/40 border border-purple-500/20 px-3 py-1.5 rounded-xl font-medium">
-              Create an account to auto-save: <br />
-              <strong className="text-white">"{pendingTrackTitle}"</strong>
-            </p>
-          ) : (
-            <p className="text-xs text-slate-400">
-              Unlock saved track bookmarks, recent radio history, and live community perks.
-            </p>
-          )}
+          <p className="text-xs text-slate-400">
+            Join the community feed, share your takes, and claim your Otaku handle.
+          </p>
         </div>
 
         {/* Form */}
@@ -98,8 +89,7 @@ export default function AuthModal({
             type="submit"
             className="w-full mt-2 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm transition-all shadow-lg shadow-purple-600/30 flex items-center justify-center gap-2"
           >
-            <Sparkles className="w-4 h-4" />
-            <span>{isSignUp ? 'Sign Up & Save Song' : 'Log In & Save Song'}</span>
+            <span>{isSignUp ? 'Sign Up' : 'Log In'}</span>
           </button>
         </form>
 

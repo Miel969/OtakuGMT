@@ -7,8 +7,10 @@ import {
   Search, 
   X, 
   User, 
-  LogOut,
-  Info
+  Info,
+  Users,
+  Radio,
+  ArrowUpDown
 } from 'lucide-react';
 import { fetchWeeklyAiringAnime, type AiringScheduleItem } from './services/anilist';
 import { 
@@ -20,41 +22,25 @@ import {
 } from './services/radioStations';
 import { getSavedProfile, saveProfile, type UserProfile } from './services/authService';
 import RadioView from './components/RadioView';
+import CommunityView from './components/CommunityView';
 import BottomNav, { type NavTab } from './components/BottomNav';
 import AuthModal from './components/AuthModal';
-import ProfileModal from './components/ProfileModal';
+import ProfileView from './components/ProfileView';
 import AnimeDetailModal from './components/AnimeDetailModal';
 import NowPlayingModal from './components/NowPlayingModal';
+import { useCountdown, pad2 } from './hooks/useCountdown';
 
 // Helper component for live ticking mini countdown on cards
 function CardCountdown({ airingAt }: { airingAt: number }) {
-  const [remaining, setRemaining] = useState({ hours: 0, minutes: 0, seconds: 0 });
-
-  useEffect(() => {
-    const tick = () => {
-      const now = Math.floor(Date.now() / 1000);
-      const diff = Math.max(0, airingAt - now);
-      setRemaining({
-        hours: Math.floor(diff / 3600),
-        minutes: Math.floor((diff % 3600) / 60),
-        seconds: diff % 60,
-      });
-    };
-
-    tick();
-    const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
-  }, [airingAt]);
-
-  const pad = (n: number) => String(n).padStart(2, '0');
+  const remaining = useCountdown(airingAt);
 
   return (
     <div className="flex items-center gap-1 font-mono text-[11px] font-semibold text-purple-300 bg-purple-950/60 border border-purple-500/30 px-2 py-0.5 rounded-md">
       <Clock className="w-3 h-3 text-purple-400 flex-shrink-0 animate-pulse" />
       <span>
-        {remaining.hours > 24 
-          ? `${Math.floor(remaining.hours / 24)}d ${remaining.hours % 24}h` 
-          : `${pad(remaining.hours)}:${pad(remaining.minutes)}:${pad(remaining.seconds)}`}
+        {remaining.totalHours > 24
+          ? `${Math.floor(remaining.totalHours / 24)}d ${remaining.totalHours % 24}h`
+          : `${pad2(remaining.totalHours)}:${pad2(remaining.minutes)}:${pad2(remaining.seconds)}`}
       </span>
     </div>
   );
@@ -68,23 +54,19 @@ export default function App() {
   const [gmtTime, setGmtTime] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [openCommunityPostId, setOpenCommunityPostId] = useState<string | null>(null);
+  const [openCommunityAuthor, setOpenCommunityAuthor] = useState<string | null>(null);
+  const [communitySort, setCommunitySort] = useState<'latest' | 'top'>('latest');
+  const [isComposeOpen, setIsComposeOpen] = useState(false);
+  const [pendingCompose, setPendingCompose] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [reminded, setReminded] = useState(false);
   const [remindedAnimeIds, setRemindedAnimeIds] = useState<Set<number>>(new Set());
   const [detailAnime, setDetailAnime] = useState<AiringScheduleItem | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-  const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0 });
 
   // User Profile & Auth
   const [userProfile, setUserProfile] = useState<UserProfile>(getSavedProfile());
   const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [pendingLikedTrack, setPendingLikedTrack] = useState<{
-    title: string;
-    artist: string;
-    stationName: string;
-    city: string;
-  } | null>(null);
 
   // Radio Audio Player State & Live Track Tracking
   const [currentStation, setCurrentStation] = useState<RadioStation | null>(JAPAN_STATIONS[0]);
@@ -111,6 +93,9 @@ export default function App() {
   const stallTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTimeRef = useRef<number>(0);
   const frozenCountRef = useRef<number>(0);
+  // Cap auto-reconnects so a dead/auth-protected stream can't loop forever
+  const retryCountRef = useRef<number>(0);
+  const MAX_AUTO_RETRIES = 3;
 
   // Keep station ref in sync
   useEffect(() => {
@@ -139,8 +124,9 @@ export default function App() {
 
     const audio = audioRef.current;
     audio.pause();
-    // Unique live query parameter busts proxy/browser socket caches for a fresh live pipe
-    audio.src = `${station.streamUrl}?live=${Date.now()}`;
+    // Live streams send no-store/no-cache; reconnects open a fresh socket anyway.
+    // A cache-buster query breaks stations that treat query strings as auth tokens (e.g. Gensokyo Radio).
+    audio.src = station.streamUrl;
     audio.load();
     audio
       .play()
@@ -149,6 +135,7 @@ export default function App() {
         setIsBuffering(false);
         frozenCountRef.current = 0;
         lastTimeRef.current = 0;
+        retryCountRef.current = 0;
       })
       .catch((err) => {
         console.warn('[OtakuGMT Audio] Playback deferred or interrupted:', err);
@@ -161,7 +148,21 @@ export default function App() {
   // Scheduled reconnection with debouncing
   const scheduleReconnect = (reason: string) => {
     if (!shouldPlayRef.current || !currentStationRef.current) return;
+
+    if (retryCountRef.current >= MAX_AUTO_RETRIES) {
+      console.warn(`[OtakuGMT Watchdog] Giving up after ${MAX_AUTO_RETRIES} attempts: ${reason}`);
+      shouldPlayRef.current = false;
+      setIsPlaying(false);
+      setIsBuffering(false);
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = '';
+      }
+      return;
+    }
+
     console.warn(`[OtakuGMT Watchdog] Triggering auto-reconnect: ${reason}`);
+    retryCountRef.current++;
     setIsBuffering(true);
 
     if (reconnectTimeoutRef.current) {
@@ -191,6 +192,7 @@ export default function App() {
       setIsPlaying(true);
       setIsBuffering(false);
       frozenCountRef.current = 0;
+      retryCountRef.current = 0;
     };
 
     const onPause = () => {
@@ -288,7 +290,9 @@ export default function App() {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack?.title || currentStation.name,
-        artist: currentTrack?.artist !== currentStation.name ? currentTrack?.artist : currentStation.genre,
+        artist: currentTrack?.artist && currentTrack.artist !== currentStation.name
+          ? currentTrack.artist
+          : currentStation.genre,
         album: `OtakuGMT • ${currentStation.city}`,
         artwork: [
           { src: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=512&q=80', sizes: '512x512', type: 'image/jpeg' },
@@ -299,6 +303,7 @@ export default function App() {
 
       navigator.mediaSession.setActionHandler('play', () => {
         if (!isPlaying && currentStationRef.current) {
+          retryCountRef.current = 0;
           connectAndPlay(currentStationRef.current);
         }
       });
@@ -352,6 +357,7 @@ export default function App() {
 
   // Update Audio source when station changes
   const handleSelectStation = (station: RadioStation) => {
+    retryCountRef.current = 0;
     setCurrentStation(station);
     connectAndPlay(station);
   };
@@ -369,6 +375,7 @@ export default function App() {
       setIsPlaying(false);
       setIsBuffering(false);
     } else {
+      retryCountRef.current = 0;
       connectAndPlay(currentStation);
     }
   };
@@ -379,80 +386,22 @@ export default function App() {
     setIsMuted(!isMuted);
   };
 
-  // Like Track Handler
-  const handleLikeTrack = (track: { title: string; artist: string; stationName: string; city: string }) => {
-    if (!userProfile.isLoggedIn) {
-      setPendingLikedTrack(track);
-      setIsAuthOpen(true);
-      return;
-    }
-
-    const exists = userProfile.likedTracks.some(
-      t => t.title === track.title
-    );
-
-    let updatedList = [];
-    if (exists) {
-      updatedList = userProfile.likedTracks.filter(
-        t => t.title !== track.title
-      );
-    } else {
-      updatedList = [
-        {
-          id: Date.now(),
-          title: track.title,
-          artist: track.artist,
-          stationName: track.stationName,
-          city: track.city,
-          savedAt: new Date().toISOString(),
-        },
-        ...userProfile.likedTracks,
-      ];
-    }
-
-    const updatedProfile = { ...userProfile, likedTracks: updatedList };
-    setUserProfile(updatedProfile);
-    saveProfile(updatedProfile);
-  };
-
-  // Remove single liked track
-  const handleRemoveLikedTrack = (id: string | number) => {
-    const updated = {
-      ...userProfile,
-      likedTracks: userProfile.likedTracks.filter(t => t.id !== id),
-    };
-    setUserProfile(updated);
-    saveProfile(updated);
-  };
-
-  // Complete Auth success (auto-saves pending track if any)
+  // Complete Auth success
   const handleAuthSuccess = (username: string) => {
-    let initialTracks = userProfile.likedTracks;
-    if (pendingLikedTrack) {
-      initialTracks = [
-        {
-          id: Date.now(),
-          title: pendingLikedTrack.title,
-          artist: pendingLikedTrack.artist,
-          stationName: pendingLikedTrack.stationName,
-          city: pendingLikedTrack.city,
-          savedAt: new Date().toISOString(),
-        },
-        ...initialTracks,
-      ];
-    }
-
     const newProfile: UserProfile = {
       id: `usr_${Date.now()}`,
       username,
       avatarSeed: username,
       isLoggedIn: true,
-      likedTracks: initialTracks,
+      likedTracks: [],
     };
 
     setUserProfile(newProfile);
     saveProfile(newProfile);
-    setPendingLikedTrack(null);
+    if (pendingCompose) {
+      setPendingCompose(false);
+      setIsComposeOpen(true);
+    }
   };
 
   const handleLogout = () => {
@@ -465,6 +414,12 @@ export default function App() {
     };
     setUserProfile(guest);
     saveProfile(guest);
+  };
+
+  const handleUpdateAvatar = (avatarUrl: string) => {
+    const updated = { ...userProfile, avatarUrl };
+    setUserProfile(updated);
+    saveProfile(updated);
   };
 
   // Focus input when search bar opens
@@ -509,26 +464,19 @@ export default function App() {
   }, []);
 
   // Live countdown for the Big Hero timer
-  useEffect(() => {
-    if (!selectedItem) return;
+  const timeLeft = useCountdown(selectedItem?.airingAt);
 
-    const targetUnix = selectedItem.airingAt;
+  // Derived so the button always reflects the currently featured anime
+  const reminded = selectedItem ? remindedAnimeIds.has(selectedItem.id) : false;
 
-    const updateCountdown = () => {
-      const nowUnix = Math.floor(Date.now() / 1000);
-      const diff = Math.max(0, targetUnix - nowUnix);
-
-      const hours = Math.floor(diff / 3600);
-      const minutes = Math.floor((diff % 3600) / 60);
-      const seconds = diff % 60;
-
-      setTimeLeft({ hours, minutes, seconds });
-    };
-
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
-  }, [selectedItem]);
+  const toggleRemind = (item: AiringScheduleItem) => {
+    setRemindedAnimeIds(prev => {
+      const next = new Set(prev);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  };
 
   // Format GMT timestamp for badges
   const formatGmtDate = (unixSeconds: number) => {
@@ -549,6 +497,36 @@ export default function App() {
     return title.includes(searchFilter.toLowerCase());
   });
 
+  const profileAction = userProfile.isLoggedIn ? (
+    <button
+      onClick={() => {
+        setActiveTab('profile');
+        setOpenCommunityPostId(null);
+        setOpenCommunityAuthor(null);
+      }}
+      className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 text-xs font-bold text-white ring-1 ring-white/15 transition-all hover:ring-purple-400/60"
+      title="Open Profile"
+    >
+      {userProfile.avatarUrl ? (
+        <img
+          src={userProfile.avatarUrl}
+          alt={`${userProfile.username}'s profile picture`}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        userProfile.username[0]?.toUpperCase() || 'U'
+      )}
+    </button>
+  ) : (
+    <button
+      onClick={() => setIsAuthOpen(true)}
+      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs transition-all shadow-md shadow-purple-600/25"
+    >
+      <User className="w-3.5 h-3.5" />
+      <span>Sign In</span>
+    </button>
+  );
+
   return (
     <div className="min-h-screen bg-[#08090C] text-slate-100 flex flex-col font-sans selection:bg-purple-600 selection:text-white pb-36">
       
@@ -559,26 +537,90 @@ export default function App() {
       </div>
 
       {/* Top Navbar */}
-      <header className="sticky top-0 z-40 backdrop-blur-xl bg-[#08090C]/90 border-b border-white/5 px-4 sm:px-8 py-3.5 transition-all">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          
-          {/* Logo & Local Region Badge */}
-          <div 
-            onClick={() => setActiveTab('schedule')}
-            className="flex items-center gap-3 cursor-pointer"
-          >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-cyan-500 p-[1px] flex items-center justify-center shadow-lg shadow-purple-500/20 flex-shrink-0">
-              <div className="w-full h-full bg-[#0d0e12] rounded-[11px] flex items-center justify-center">
-                <span className="font-extrabold text-base tracking-tighter bg-gradient-to-r from-purple-400 to-cyan-400 bg-clip-text text-transparent">Ω</span>
+      <header
+        className={`sticky top-0 z-40 border-b border-white/5 px-4 sm:px-8 py-3.5 transition-all ${
+          activeTab === 'community' && (openCommunityPostId || openCommunityAuthor)
+            ? 'bg-[#08090C]'
+            : 'backdrop-blur-xl bg-[#08090C]/90'
+        }`}
+      >
+        {activeTab === 'community' && (openCommunityPostId || openCommunityAuthor) ? (
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+            <button
+              onClick={() => {
+                if (openCommunityAuthor) setOpenCommunityAuthor(null);
+                else setOpenCommunityPostId(null);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="-ml-2 rounded-full p-2 text-slate-200 transition-colors hover:bg-white/10"
+              title="Back"
+            >
+              <X className="h-[18px] w-[18px]" />
+            </button>
+            {profileAction}
+          </div>
+        ) : activeTab === 'community' ? (
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-cyan-500 shadow-lg shadow-purple-500/20">
+                <Users className="h-4 w-4 text-white" />
+              </div>
+              <div>
+                <h1 className="font-['Space_Grotesk'] text-lg font-bold leading-tight text-white">
+                  Community
+                </h1>
               </div>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-lg tracking-tight text-white font-['Space_Grotesk'] whitespace-nowrap">Otaku<span className="text-purple-400">GMT</span></span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-white/5 border border-white/10 text-slate-300 whitespace-nowrap">GH · AF</span>
-              </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setCommunitySort((s) => (s === 'latest' ? 'top' : 'latest'))}
+                className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                title={communitySort === 'latest' ? 'Sorted by latest — tap for top' : 'Sorted by top — tap for latest'}
+                aria-label={`Sort feed: ${communitySort === 'latest' ? 'Latest' : 'Top'}`}
+              >
+                <ArrowUpDown className="h-4 w-4" />
+                <span className="text-[11px] font-semibold">{communitySort === 'latest' ? 'Latest' : 'Top'}</span>
+              </button>
+              {profileAction}
             </div>
           </div>
+        ) : (
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+          
+          {/* Logo & Local Region Badge (schedule) / Tab title (radio, profile) */}
+          {activeTab === 'schedule' ? (
+            <div 
+              onClick={() => setActiveTab('schedule')}
+              className="flex items-center gap-3 cursor-pointer"
+            >
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-cyan-500 p-[1px] flex items-center justify-center shadow-lg shadow-purple-500/20 flex-shrink-0">
+                <div className="w-full h-full bg-[#0d0e12] rounded-[11px] flex items-center justify-center">
+                  <span className="font-extrabold text-base tracking-tighter bg-gradient-to-r from-purple-400 to-cyan-400 bg-clip-text text-transparent">Ω</span>
+                </div>
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-lg tracking-tight text-white font-['Space_Grotesk'] whitespace-nowrap">Otaku<span className="text-purple-400">GMT</span></span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-white/5 border border-white/10 text-slate-300 whitespace-nowrap">GH · AF</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-cyan-500 shadow-lg shadow-purple-500/20">
+                {activeTab === 'radio' ? (
+                  <Radio className="h-4 w-4 text-white" />
+                ) : (
+                  <User className="h-4 w-4 text-white" />
+                )}
+              </div>
+              <div>
+                <h1 className="font-['Space_Grotesk'] text-lg font-bold leading-tight text-white">
+                  {activeTab === 'radio' ? 'Radio' : 'Profile'}
+                </h1>
+              </div>
+            </div>
+          )}
 
           {/* Center: Live GMT Clock */}
           <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs flex-shrink-0">
@@ -609,32 +651,11 @@ export default function App() {
               </button>
             )}
 
-            {/* Profile Avatar / Login Button */}
-            {userProfile.isLoggedIn ? (
-              <button
-                onClick={() => setIsProfileOpen(true)}
-                className="flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 pl-2.5 pr-2.5 py-1.5 rounded-xl transition-colors"
-                title="Open Profile"
-              >
-                <div className="w-5 h-5 rounded-lg bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white text-[10px] font-bold">
-                  {userProfile.username[0]?.toUpperCase() || 'U'}
-                </div>
-                <span className="text-xs font-semibold text-purple-300 max-w-[90px] truncate">
-                  {userProfile.username}
-                </span>
-              </button>
-            ) : (
-              <button
-                onClick={() => setIsAuthOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs transition-all shadow-md shadow-purple-600/25"
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>Sign In</span>
-              </button>
-            )}
+            {profileAction}
           </div>
 
         </div>
+        )}
 
         {/* Dedicated Search Drawer Under Header */}
         {isSearchOpen && activeTab === 'schedule' && (
@@ -685,6 +706,37 @@ export default function App() {
           />
         )}
 
+        {/* VIEW: PROFILE */}
+        {activeTab === 'profile' && (
+          <ProfileView
+            userProfile={userProfile}
+            onLogout={handleLogout}
+            onRequireAuth={() => setIsAuthOpen(true)}
+            onUpdateAvatar={handleUpdateAvatar}
+          />
+        )}
+
+        {/* VIEW: COMMUNITY FEED */}
+        {activeTab === 'community' && (
+          <CommunityView
+            schedule={scheduleList}
+            userProfile={userProfile}
+            openPostId={openCommunityPostId}
+            onOpenPost={setOpenCommunityPostId}
+            openAuthor={openCommunityAuthor}
+            onOpenAuthor={setOpenCommunityAuthor}
+            composeOpen={isComposeOpen}
+            onCloseCompose={() => setIsComposeOpen(false)}
+            sort={communitySort}
+            onSortChange={setCommunitySort}
+            onRequireAuth={() => setIsAuthOpen(true)}
+            onOpenAnime={(item) => {
+              setDetailAnime(item);
+              setIsDetailModalOpen(true);
+            }}
+          />
+        )}
+
         {/* VIEW 2: SCHEDULE VIEW */}
         {activeTab === 'schedule' && (
           <>
@@ -697,7 +749,78 @@ export default function App() {
                 </div>
               </div>
             ) : selectedItem ? (
-              <div className="relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl bg-[#0e1017]">
+              <>
+                {/* MOBILE: slim hero so "Airing This Week" stays near the fold */}
+                <div className="lg:hidden relative rounded-2xl overflow-hidden border border-white/10 bg-[#0e1017]">
+                  <div
+                    className="absolute inset-0 bg-cover bg-center opacity-60 scale-110 blur-[3px] brightness-110"
+                    style={{
+                      backgroundImage: `url(${selectedItem.media.bannerImage || selectedItem.media.coverImage.extraLarge})`,
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#08090C] via-[#08090C]/75 to-[#08090C]/20" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#08090C]/50 to-transparent" />
+
+                  <div className="relative flex items-stretch gap-3 p-4">
+                    {/* Left: details */}
+                    <div className="flex-1 min-w-0 flex flex-col justify-start">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/30 backdrop-blur-sm border border-purple-500/40 text-purple-200 uppercase tracking-wide">
+                          Next Airing Episode
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/30 backdrop-blur-sm border border-cyan-500/40 text-cyan-200">
+                          Ep {selectedItem.episode}
+                        </span>
+                      </div>
+
+                      <h1 className="mt-2 text-base font-bold text-white leading-snug line-clamp-2 font-['Space_Grotesk'] drop-shadow">
+                        {selectedItem.media.title.english || selectedItem.media.title.romaji}
+                      </h1>
+
+                      <p className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-300">
+                        <Calendar className="w-3 h-3 text-purple-400 flex-shrink-0" />
+                        {formatGmtDate(selectedItem.airingAt)}
+                      </p>
+                    </div>
+
+                    {/* Right: pic / notify / timer */}
+                    <div className="shrink-0 flex flex-col items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          setDetailAnime(selectedItem);
+                          setIsDetailModalOpen(true);
+                        }}
+                        className="w-[72px] h-[84px] -mt-3 rounded-xl overflow-hidden border border-white/10 shadow-lg shadow-black/40"
+                        aria-label="Anime details"
+                      >
+                        <img
+                          src={selectedItem.media.coverImage.large}
+                          alt={selectedItem.media.title.english || selectedItem.media.title.romaji}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+
+                      <button
+                        onClick={() => toggleRemind(selectedItem)}
+                        className={`w-16 flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                          reminded
+                            ? 'bg-emerald-500 text-black'
+                            : 'bg-purple-600 text-white'
+                        }`}
+                      >
+                        <Bell className="w-3 h-3" />
+                        {reminded ? 'Set' : 'Notify'}
+                      </button>
+
+                      <span className="font-mono text-[10px] font-bold text-purple-300 tabular-nums">
+                        {pad2(timeLeft.totalHours)}:{pad2(timeLeft.minutes)}:{pad2(timeLeft.seconds)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* DESKTOP: full hero */}
+                <div className="hidden lg:block relative rounded-3xl overflow-hidden border border-white/10 shadow-2xl bg-[#0e1017]">
                 {/* Background Artwork */}
                 <div 
                   className="absolute inset-0 bg-cover bg-center opacity-30 transform scale-105 transition-all duration-700 blur-[2px]"
@@ -760,16 +883,7 @@ export default function App() {
                     {/* Action Buttons */}
                     <div className="flex flex-wrap items-center gap-3">
                       <button 
-                        onClick={() => {
-                          const newReminded = !reminded;
-                          setReminded(newReminded);
-                          setRemindedAnimeIds(prev => {
-                            const next = new Set(prev);
-                            if (newReminded) next.add(selectedItem.id);
-                            else next.delete(selectedItem.id);
-                            return next;
-                          });
-                        }}
+                        onClick={() => toggleRemind(selectedItem)}
                         className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm transition-all shadow-lg ${
                           reminded 
                             ? 'bg-emerald-500 text-black shadow-emerald-500/25' 
@@ -817,7 +931,7 @@ export default function App() {
                       <div className="flex items-center gap-3">
                         <div className="flex flex-col items-center">
                           <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-mono text-2xl sm:text-3xl font-bold text-white shadow-inner">
-                            {String(timeLeft.hours).padStart(2, '0')}
+                            {pad2(timeLeft.totalHours)}
                           </div>
                           <span className="text-[10px] uppercase tracking-wider text-slate-400 mt-1 font-semibold">Hours</span>
                         </div>
@@ -826,7 +940,7 @@ export default function App() {
 
                         <div className="flex flex-col items-center">
                           <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-mono text-2xl sm:text-3xl font-bold text-white shadow-inner">
-                            {String(timeLeft.minutes).padStart(2, '0')}
+                            {pad2(timeLeft.minutes)}
                           </div>
                           <span className="text-[10px] uppercase tracking-wider text-slate-400 mt-1 font-semibold">Mins</span>
                         </div>
@@ -835,20 +949,17 @@ export default function App() {
 
                         <div className="flex flex-col items-center">
                           <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center font-mono text-2xl sm:text-3xl font-bold text-purple-300 shadow-inner">
-                            {String(timeLeft.seconds).padStart(2, '0')}
+                            {pad2(timeLeft.seconds)}
                           </div>
                           <span className="text-[10px] uppercase tracking-wider text-purple-400 mt-1 font-semibold">Secs</span>
                         </div>
                       </div>
-
-                      <p className="text-[11px] text-slate-400 mt-4 text-center">
-                        Airs synchronized globally in Greenwich Mean Time (GMT)
-                      </p>
                     </div>
                   </div>
 
                 </div>
               </div>
+              </>
             ) : null}
 
             {/* SECTION: Full Airing Grid with Mini Countdown Clocks */}
@@ -861,9 +972,6 @@ export default function App() {
                       {filteredList.length} Shows
                     </span>
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Every title has its own live countdown clock. Click any title to feature it in the hero.
-                  </p>
                 </div>
               </div>
 
@@ -952,10 +1060,15 @@ export default function App() {
 
       </main>
 
-      {/* Floating Bottom Navigation Bar (Spotify Ultra-Transparent Style) */}
-      <BottomNav
+      {/* Floating Bottom Navigation Bar (Spotify Ultra-Transparent Style) — hidden inside an open post or user profile */}
+      {!(activeTab === 'community' && (openCommunityPostId || openCommunityAuthor)) && (
+        <BottomNav
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          setOpenCommunityPostId(null);
+          setOpenCommunityAuthor(null);
+        }}
         currentStation={currentStation}
         currentTrack={currentTrack}
         isPlaying={isPlaying}
@@ -964,7 +1077,19 @@ export default function App() {
         isMuted={isMuted}
         onToggleMute={handleToggleMute}
         onOpenNowPlaying={() => setIsNowPlayingOpen(true)}
-      />
+        onCompose={() => {
+          setActiveTab('community');
+          setOpenCommunityPostId(null);
+          setOpenCommunityAuthor(null);
+          if (!userProfile.isLoggedIn) {
+            setPendingCompose(true);
+            setIsAuthOpen(true);
+            return;
+          }
+          setIsComposeOpen(true);
+        }}
+        />
+      )}
 
       {/* Spotify Full-Screen Now Playing Sheet */}
       <NowPlayingModal
@@ -981,27 +1106,16 @@ export default function App() {
         onChangeVolume={handleChangeVolume}
         onSelectStation={handleSelectStation}
         stations={JAPAN_STATIONS}
-        isLiked={Boolean(
-          currentTrack && userProfile.likedTracks.some(t => t.title === currentTrack.title)
-        )}
-        onLikeTrack={handleLikeTrack}
         songHistory={songHistory}
-      />
-
-      {/* Profile & History Drawer (Option A) */}
-      <ProfileModal
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-        userProfile={userProfile}
-        onLogout={handleLogout}
-        onOpenAuth={() => setIsAuthOpen(true)}
       />
 
       {/* Sign In / Sign Up Modal */}
       <AuthModal
         isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
-        pendingTrackTitle={pendingLikedTrack?.title}
+        onClose={() => {
+          setIsAuthOpen(false);
+          setPendingCompose(false);
+        }}
         onSuccess={handleAuthSuccess}
       />
 
@@ -1018,12 +1132,8 @@ export default function App() {
         onToggleReminder={(animeId) => {
           setRemindedAnimeIds(prev => {
             const next = new Set(prev);
-            const willHave = !next.has(animeId);
-            if (willHave) next.add(animeId);
-            else next.delete(animeId);
-            if (selectedItem && selectedItem.id === animeId) {
-              setReminded(willHave);
-            }
+            if (next.has(animeId)) next.delete(animeId);
+            else next.add(animeId);
             return next;
           });
         }}

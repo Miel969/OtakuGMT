@@ -2,6 +2,7 @@ export interface UserProfile {
   id: string;
   username: string;
   avatarSeed: string;
+  avatarUrl?: string;
   isLoggedIn: boolean;
   momoNumber?: string;
   likedTracks: {

@@ -7,16 +7,12 @@ import {
   Volume2,
   VolumeX,
   Volume1,
-  Heart,
   Share2,
   Radio,
   Signal,
-  Sparkles,
-  Disc3,
   Check,
   Info,
   RadioTower,
-  Sliders,
   ListMusic
 } from 'lucide-react';
 import { JAPAN_STATIONS, type RadioStation, type TrackItem } from '../services/radioStations';
@@ -35,13 +31,6 @@ export interface NowPlayingModalProps {
   onChangeVolume?: (volume: number) => void;
   onSelectStation: (station: RadioStation) => void;
   stations?: RadioStation[];
-  isLiked?: boolean;
-  onLikeTrack?: (track: {
-    title: string;
-    artist: string;
-    stationName: string;
-    city: string;
-  }) => void;
   onShareStation?: (station: RadioStation) => void;
   songHistory?: TrackItem[];
 }
@@ -80,21 +69,13 @@ const STATION_THEMES: Record<string, StationTheme> = {
     frequency: '80s-2000s City Hits',
     callsign: 'SHIBUYA-FM',
   },
-  'gensokyo-radio-1': {
-    accent: '#ef4444',
-    glow: 'rgba(239, 68, 68, 0.3)',
-    gradient: 'from-red-600/30 via-rose-600/10 to-transparent',
-    coverImage: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=600&q=80',
-    frequency: 'Touhou Doujin Live',
-    callsign: 'KYOTO-AIR',
-  },
-  'gensokyo-radio-3': {
+  'listen-moe': {
     accent: '#06b6d4',
     glow: 'rgba(6, 182, 212, 0.3)',
     gradient: 'from-cyan-600/30 via-blue-600/10 to-transparent',
     coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&q=80',
-    frequency: '256kbps Hi-Res',
-    callsign: 'KYOTO-HD',
+    frequency: '192kbps MP3',
+    callsign: 'TOKYO-WEB',
   },
 };
 
@@ -121,15 +102,12 @@ export function NowPlayingModal({
   onChangeVolume,
   onSelectStation,
   stations = JAPAN_STATIONS,
-  isLiked = false,
-  onLikeTrack,
   onShareStation,
   songHistory = [],
 }: NowPlayingModalProps) {
   const [localVolume, setLocalVolume] = useState<number>(volume);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
   const [showHistorySheet, setShowHistorySheet] = useState<boolean>(false);
-  const [isLikeAnimating, setIsLikeAnimating] = useState<boolean>(false);
   const stationListRef = useRef<HTMLDivElement>(null);
 
   // Sync external volume
@@ -187,20 +165,6 @@ export function NowPlayingModal({
     setLocalVolume(val);
     if (onChangeVolume) {
       onChangeVolume(val);
-    }
-  };
-
-  const handleHeartClick = () => {
-    setIsLikeAnimating(true);
-    setTimeout(() => setIsLikeAnimating(false), 500);
-
-    if (onLikeTrack && activeStation) {
-      onLikeTrack({
-        title: displayTitle,
-        artist: displayArtist,
-        stationName: activeStation.name,
-        city: activeStation.city,
-      });
     }
   };
 
@@ -532,20 +496,6 @@ export function NowPlayingModal({
                 <span className="text-purple-400 font-semibold">{activeStation?.genre}</span>
               </p>
             </div>
-
-            {/* Heart / Bookmark Button */}
-            <button
-              onClick={handleHeartClick}
-              className={`p-3 rounded-2xl flex items-center justify-center transition-all active:scale-75 ${
-                isLiked
-                  ? 'bg-rose-500/20 text-rose-500 border border-rose-500/40 shadow-lg shadow-rose-500/20'
-                  : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border border-white/5'
-              } ${isLikeAnimating ? 'scale-125' : ''}`}
-              title={isLiked ? 'Liked Track' : 'Like / Bookmark Track'}
-              aria-label={isLiked ? 'Liked Track' : 'Like / Bookmark Track'}
-            >
-              <Heart className={`w-6 h-6 ${isLiked ? 'fill-rose-500' : ''}`} />
-            </button>
           </div>
 
           {/* Animated Equalizer Wave Bars */}

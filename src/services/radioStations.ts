@@ -71,34 +71,41 @@ export const JAPAN_STATIONS: RadioStation[] = [
 
   // 🎧 3. DEDICATED ANIME DOUJIN & GAME ARRANGEMENT BROADCASTS
   {
-    id: 'gensokyo-radio-1',
-    name: 'Gensokyo Radio',
-    region: 'Kansai',
-    city: 'Kyoto',
-    prefectureCode: '26',
-    coordinates: { x: 55, y: 64 },
-    genre: 'Touhou & Doujin Music',
+    id: 'listen-moe',
+    name: 'LISTEN.moe (Anime & J-Pop)',
+    region: 'Kanto',
+    city: 'Tokyo',
+    prefectureCode: '13',
+    coordinates: { x: 75, y: 63 },
+    genre: 'Anime OST & J-Pop',
     category: 'anime-lofi',
-    streamUrl: 'https://stream.gensokyoradio.net/1/',
-    description: '24/7 dedicated broadcast of Touhou Project music, Japanese doujin circles, and orchestral arrangements.',
-    bitrate: 128,
-  },
-  {
-    id: 'gensokyo-radio-3',
-    name: 'Gensokyo Radio (256kbps HD)',
-    region: 'Kansai',
-    city: 'Kyoto',
-    prefectureCode: '26',
-    coordinates: { x: 56, y: 65 },
-    genre: 'Anime & Game OST (HD)',
-    category: 'anime-lofi',
-    streamUrl: 'https://stream.gensokyoradio.net/3/',
-    description: 'High-definition 256kbps audio stream dedicated to Japanese arrangements and video game soundtracks.',
-    bitrate: 256,
+    streamUrl: 'https://listen.moe/fallback',
+    description: 'Community-run 24/7 anime music station streaming J-Pop, anime OSTs, and doujin releases.',
+    bitrate: 192,
   },
 ];
 
 const WORKER_METADATA_ENDPOINT = 'https://otakugmt-radio-metadata.mefiance999.workers.dev';
+
+// Values relay servers report when a station has no live source — never real songs.
+// "834music" is FM Setagaya's automation placeholder.
+const PLACEHOLDER_TEXTS = new Set([
+  'offline',
+  'airtime',
+  'airtime!',
+  'auto dj',
+  'autodj',
+  '834music',
+  'live broadcast',
+  'unknown',
+  'n/a',
+]);
+
+function isPlaceholderText(text?: string | null): boolean {
+  if (!text) return true;
+  const normalized = text.trim().toLowerCase();
+  return normalized.length < 2 || PLACEHOLDER_TEXTS.has(normalized);
+}
 
 export async function fetchCurrentTrack(station: RadioStation): Promise<TrackItem | null> {
   try {
@@ -110,11 +117,11 @@ export async function fetchCurrentTrack(station: RadioStation): Promise<TrackIte
       const res = await fetch(endpoint);
       if (res.ok) {
         const data = await res.json();
-        if (data && data.title && data.title !== 'Live Broadcast') {
+        if (data && !isPlaceholderText(data.title)) {
           return {
             id: Date.now(),
             title: data.title,
-            artist: data.artist,
+            artist: isPlaceholderText(data.artist) ? station.name : data.artist,
             album: station.name,
             startedAt: data.updatedAt,
           };
@@ -132,10 +139,12 @@ export async function fetchCurrentTrack(station: RadioStation): Promise<TrackIte
         const currentShow = data.shows?.current?.name || '';
         const currentTrack = data.tracks?.current?.name || '';
 
-        if (currentTrack || currentShow) {
+        // Off-air relays expose an empty track name and the automation placeholder show
+        const liveName = [currentTrack, currentShow].find(name => !isPlaceholderText(name));
+        if (liveName) {
           return {
             id: Date.now(),
-            title: currentTrack || currentShow,
+            title: liveName,
             artist: station.name,
             album: station.city,
           };
@@ -143,13 +152,8 @@ export async function fetchCurrentTrack(station: RadioStation): Promise<TrackIte
       }
     }
 
-    // 3. Fallback station title
-    return {
-      id: station.id,
-      title: station.genre,
-      artist: station.name,
-      album: station.city,
-    };
+    // 3. Nothing identifiable playing — let the UI fall back to station identity
+    return null;
   } catch (err) {
     console.warn(`Could not fetch track for ${station.name}:`, err);
     return null;
@@ -166,6 +170,7 @@ export async function fetchSongHistory(station: RadioStation): Promise<TrackItem
         
         if (data.shows?.previous) {
           data.shows.previous.forEach((s: any, idx: number) => {
+            if (isPlaceholderText(s.name)) return;
             history.push({
               id: `prev-${idx}`,
               title: s.name,

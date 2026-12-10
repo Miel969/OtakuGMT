@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:worker": "cd cloudflare-worker && npx --yes wrangler dev --port 8787",
+    "deploy:worker": "cd cloudflare-worker && npx --yes wrangler deploy",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

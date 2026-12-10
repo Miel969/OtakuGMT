@@ -1,8 +1,9 @@
 import React from 'react';
-import { Calendar, Radio, Play, Pause, Volume2, VolumeX, Loader2 } from 'lucide-react';
+import { Calendar, Radio, Users, User, Plus, Play, Pause, Volume2, VolumeX, Loader2 } from 'lucide-react';
 import { type RadioStation, type TrackItem } from '../services/radioStations';
+import { EqualizerBars } from './EqualizerBars';
 
-export type NavTab = 'schedule' | 'radio';
+export type NavTab = 'schedule' | 'community' | 'radio' | 'profile';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -15,6 +16,7 @@ interface BottomNavProps {
   isMuted: boolean;
   onToggleMute: () => void;
   onOpenNowPlaying?: () => void;
+  onCompose: () => void;
 }
 
 export default function BottomNav({
@@ -28,19 +30,20 @@ export default function BottomNav({
   isMuted,
   onToggleMute,
   onOpenNowPlaying,
+  onCompose,
 }: BottomNavProps) {
   const displayTitle = currentTrack?.title || (currentStation ? currentStation.name : '');
-  const displaySubtitle = isBuffering 
-    ? 'Reconnecting live broadcast...' 
-    : (currentTrack?.artist !== currentStation?.name 
-        ? currentTrack?.artist 
+  const displaySubtitle = isBuffering
+    ? 'Reconnecting live broadcast...'
+    : (currentTrack?.artist && currentTrack.artist !== currentStation?.name
+        ? currentTrack.artist
         : `${currentStation?.city} · ${currentStation?.genre}`);
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 pointer-events-none flex flex-col items-center">
       
-      {/* Floating Audio Mini-Player Bar (Clean Spotify Pill above nav) */}
-      {currentStation && (
+      {/* Floating Audio Mini-Player Bar (radio page only) */}
+      {currentStation && activeTab === 'radio' && (
         <div className="pointer-events-auto w-full max-w-md px-3 mb-2">
           <div 
             onClick={onOpenNowPlaying}
@@ -52,11 +55,7 @@ export default function BottomNav({
                 {isBuffering && isPlaying ? (
                   <Loader2 className="w-4 h-4 text-white animate-spin" />
                 ) : isPlaying ? (
-                  <div className="flex items-end gap-0.5 h-2.5">
-                    <span className="w-0.5 h-2.5 bg-white animate-pulse" />
-                    <span className="w-0.5 h-1.5 bg-white animate-pulse delay-75" />
-                    <span className="w-0.5 h-2 bg-white animate-pulse delay-150" />
-                  </div>
+                  <EqualizerBars className="h-2.5 text-white" />
                 ) : (
                   <Radio className="w-4 h-4" />
                 )}
@@ -95,7 +94,7 @@ export default function BottomNav({
       )}
 
       {/* Spotify Bottom Navigation Bar: Flat on screen, completely borderless, edge-to-edge */}
-      <nav className="pointer-events-auto w-full bg-black/80 backdrop-blur-2xl py-3 px-16 flex items-center justify-around border-none shadow-2xl">
+      <nav className="pointer-events-auto w-full bg-black/80 backdrop-blur-2xl py-3 px-10 flex items-center justify-around border-none shadow-2xl">
         
         {/* Tab: Schedule */}
         <button
@@ -110,6 +109,30 @@ export default function BottomNav({
           <Calendar className="w-6 h-6 stroke-[1.75]" />
         </button>
 
+        {/* Tab: Community */}
+        <button
+          onClick={() => onTabChange('community')}
+          className={`flex flex-col items-center justify-center transition-all ${
+            activeTab === 'community'
+              ? 'text-white scale-110'
+              : 'text-zinc-500 hover:text-zinc-300'
+          }`}
+          title="Community Feed"
+        >
+          <Users className="w-6 h-6 stroke-[1.75]" />
+        </button>
+
+        {/* Action: Create post */}
+        <button
+          onClick={onCompose}
+          className="flex flex-col items-center justify-center"
+          title="Create post"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black transition-transform hover:scale-105">
+            <Plus className="w-5 h-5 stroke-[2.5]" />
+          </span>
+        </button>
+
         {/* Tab: Radio */}
         <button
           onClick={() => onTabChange('radio')}
@@ -121,6 +144,19 @@ export default function BottomNav({
           title="Radio Radar"
         >
           <Radio className="w-6 h-6 stroke-[1.75]" />
+        </button>
+
+        {/* Tab: Profile */}
+        <button
+          onClick={() => onTabChange('profile')}
+          className={`flex flex-col items-center justify-center transition-all ${
+            activeTab === 'profile'
+              ? 'text-white scale-110'
+              : 'text-zinc-500 hover:text-zinc-300'
+          }`}
+          title="Profile"
+        >
+          <User className="w-6 h-6 stroke-[1.75]" />
         </button>
 
       </nav>

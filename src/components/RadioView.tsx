@@ -2,13 +2,13 @@ import React from 'react';
 import { 
   Headphones, 
   MapPin,
-  Sparkles,
   Signal
 } from 'lucide-react';
 import { 
   JAPAN_STATIONS, 
   type RadioStation 
 } from '../services/radioStations';
+import { EqualizerBars } from './EqualizerBars';
 
 interface RadioViewProps {
   currentStation: RadioStation | null;
@@ -128,11 +128,7 @@ export default function RadioView({
                         : 'bg-white/5 text-slate-400 group-hover:text-purple-300'
                     }`}>
                       {isSelected && isPlaying ? (
-                        <div className="flex items-end gap-0.5 h-3">
-                          <span className="w-0.5 h-3 bg-white animate-pulse" />
-                          <span className="w-0.5 h-1.5 bg-white animate-pulse delay-75" />
-                          <span className="w-0.5 h-2 bg-white animate-pulse delay-150" />
-                        </div>
+                        <EqualizerBars className="h-3 text-white" />
                       ) : (
                         <Signal className="w-4 h-4" />
                       )}

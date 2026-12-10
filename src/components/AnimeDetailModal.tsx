@@ -11,13 +11,13 @@ import {
   ExternalLink, 
   Tv, 
   Film, 
-  Sparkles, 
   ChevronDown, 
   ChevronUp, 
   Share2, 
   PlayCircle 
 } from 'lucide-react';
 import { type AiringScheduleItem } from '../services/anilist';
+import { useCountdown, pad2 } from '../hooks/useCountdown';
 
 export interface AnimeDetailModalProps {
   isOpen: boolean;
@@ -65,13 +65,7 @@ export function AnimeDetailModal({
 }: AnimeDetailModalProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [countdown, setCountdown] = useState({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-    isAired: false,
-  });
+  const countdown = useCountdown(anime?.airingAt);
 
   // Body scroll lock & ESC key listener
   useEffect(() => {
@@ -90,33 +84,6 @@ export function AnimeDetailModal({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
-
-  // Live ticking countdown for this specific episode
-  useEffect(() => {
-    if (!anime?.airingAt) return;
-
-    const tick = () => {
-      const now = Math.floor(Date.now() / 1000);
-      const diff = anime.airingAt - now;
-
-      if (diff <= 0) {
-        setCountdown({ days: 0, hours: 0, minutes: 0, seconds: 0, isAired: true });
-        return;
-      }
-
-      setCountdown({
-        days: Math.floor(diff / 86400),
-        hours: Math.floor((diff % 86400) / 3600),
-        minutes: Math.floor((diff % 3600) / 60),
-        seconds: diff % 60,
-        isAired: false,
-      });
-    };
-
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [anime?.airingAt]);
 
   // Reset expanded state on anime change
   useEffect(() => {
@@ -176,21 +143,16 @@ export function AnimeDetailModal({
     });
   };
 
-  const pad = (n: number) => String(n).padStart(2, '0');
-
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md transition-all duration-300 animate-in fade-in"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="fixed inset-0 z-[60] overflow-hidden bg-[#0e1017] animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-labelledby="anime-modal-title"
     >
-      {/* Modal / Sheet Container */}
+      {/* Full-page column */}
       <div 
-        className="relative w-full max-w-2xl max-h-[92vh] sm:max-h-[88vh] bg-[#0e1017] border border-white/10 sm:border-purple-500/20 rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-purple-950/40 flex flex-col overflow-hidden text-slate-100"
+        className="relative mx-auto flex h-full w-full max-w-2xl flex-col overflow-hidden text-slate-100"
       >
         {/* Glow highlights */}
         <div className="absolute top-0 right-1/4 w-72 h-72 bg-purple-600/15 rounded-full blur-[100px] pointer-events-none" />
@@ -198,9 +160,23 @@ export function AnimeDetailModal({
 
         {/* Scrollable Content */}
         <div className="overflow-y-auto overflow-x-hidden flex-1 pb-6 overscroll-contain">
+
+          {/* Page Header */}
+          <div className="sticky top-0 z-30 flex items-center justify-between border-b border-white/5 bg-[#0e1017]/95 px-4 py-3 backdrop-blur-xl">
+            <button
+              onClick={onClose}
+              className="-ml-2 rounded-full p-2 text-slate-200 transition-colors hover:bg-white/10"
+              title="Back"
+              aria-label="Back"
+            >
+              <X className="h-[18px] w-[18px]" />
+            </button>
+            <span className="text-sm font-bold text-slate-200">Anime details</span>
+            <span className="w-8" aria-hidden="true" />
+          </div>
           
-          {/* Header Backdrop Banner */}
-          <div className="relative w-full h-48 sm:h-56 bg-slate-900 overflow-hidden flex-shrink-0">
+          {/* Header Backdrop Banner (desktop only; mobile starts straight with poster + title) */}
+          <div className="hidden sm:block relative w-full h-48 sm:h-56 bg-slate-900 overflow-hidden flex-shrink-0">
             <img 
               src={bannerImg} 
               alt={mainTitle}
@@ -209,16 +185,6 @@ export function AnimeDetailModal({
             {/* Smooth dark gradient overlays */}
             <div className="absolute inset-0 bg-gradient-to-t from-[#0e1017] via-[#0e1017]/70 to-black/30" />
             <div className="absolute inset-0 bg-gradient-to-r from-[#0e1017]/90 via-transparent to-black/40" />
-
-            {/* Prominent Close (X) Button */}
-            <button
-              onClick={onClose}
-              className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 p-2 sm:p-2.5 rounded-full bg-black/60 hover:bg-black/90 backdrop-blur-md text-slate-300 hover:text-white border border-white/10 hover:border-white/20 transition-all cursor-pointer shadow-lg active:scale-95"
-              title="Close modal (Esc)"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
 
             {/* Top Left Badges: Format & Score */}
             <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-wrap items-center gap-2">
@@ -244,8 +210,41 @@ export function AnimeDetailModal({
           </div>
 
           {/* Body Section with Floating Poster and Details */}
-          <div className="px-5 sm:px-8 -mt-16 sm:-mt-20 relative z-10 flex flex-col gap-5">
+          <div className="px-5 sm:px-8 pt-4 sm:pt-0 sm:-mt-20 relative z-10 flex flex-col gap-5">
             
+            {/* Live Ticking GMT Countdown — flat, top of page */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Clock className="w-4 h-4 text-purple-400 animate-pulse flex-shrink-0" />
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                    Live GMT Airing Countdown
+                  </div>
+                  <div className="text-xs text-slate-300 flex items-center gap-1.5 font-medium mt-0.5">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{gmtDisplay}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 font-mono text-sm sm:text-base font-bold text-white">
+                {countdown.isAired ? (
+                  <span className="text-emerald-400 font-sans text-xs">Currently Airing / Available</span>
+                ) : (
+                  <>
+                    {countdown.days > 0 && (
+                      <span className="text-purple-300 font-semibold">{countdown.days}d </span>
+                    )}
+                    <span className="text-slate-100">{pad2(countdown.hours)}</span>
+                    <span className="text-purple-400 animate-pulse">:</span>
+                    <span className="text-slate-100">{pad2(countdown.minutes)}</span>
+                    <span className="text-purple-400 animate-pulse">:</span>
+                    <span className="text-cyan-400">{pad2(countdown.seconds)}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
             {/* Top Row: Floating Poster + Title Block */}
             <div className="flex gap-4 sm:gap-6 items-end sm:items-start">
               
@@ -259,13 +258,25 @@ export function AnimeDetailModal({
               </div>
 
               {/* Title & Episode Header */}
-              <div className="flex-1 min-w-0 pt-2 sm:pt-4">
+              <div className="flex-1 min-w-0 pt-2 sm:pt-4 pr-10 sm:pr-0">
                 
                 {/* Episode Pill & Airing Timing */}
                 <div className="flex flex-wrap items-center gap-2 mb-2">
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-gradient-to-r from-purple-500/20 to-cyan-500/20 border border-purple-500/40 text-purple-300">
                     Episode {anime.episode}
                   </span>
+
+                  {/* Mobile-only format & score (their desktop home is the banner) */}
+                  <span className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-white/5 border border-white/10 text-slate-200 uppercase tracking-wider">
+                    {format === 'MOVIE' ? <Film className="w-3 h-3 text-cyan-400" /> : <Tv className="w-3 h-3 text-purple-400" />}
+                    <span>{format.replace('_', ' ')}</span>
+                  </span>
+                  {score && (
+                    <span className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-white/5 border border-white/10 text-emerald-300">
+                      <Star className="w-3 h-3 text-emerald-400 fill-emerald-400" />
+                      <span>{score}%</span>
+                    </span>
+                  )}
                   
                   {countdown.isAired ? (
                     <span className="text-[11px] font-semibold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded-md">
@@ -301,49 +312,10 @@ export function AnimeDetailModal({
               </div>
             </div>
 
-            {/* Live Ticking Mini Countdown Banner */}
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-purple-950/40 via-indigo-950/30 to-[#0e1017] border border-purple-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-inner">
-              
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center flex-shrink-0 text-purple-300">
-                  <Clock className="w-4 h-4 animate-pulse" />
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                    Live GMT Airing Countdown
-                  </div>
-                  <div className="text-xs text-slate-300 flex items-center gap-1.5 font-medium mt-0.5">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{gmtDisplay}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Ticking Digits */}
-              <div className="flex items-center gap-1.5 font-mono text-sm sm:text-base font-bold text-white self-end sm:self-auto bg-black/50 border border-white/10 px-3 py-1.5 rounded-xl shadow-sm">
-                {countdown.isAired ? (
-                  <span className="text-emerald-400 font-sans text-xs">Currently Airing / Available</span>
-                ) : (
-                  <>
-                    {countdown.days > 0 && (
-                      <span className="text-purple-300 font-semibold">{countdown.days}d </span>
-                    )}
-                    <span className="text-slate-100">{pad(countdown.hours)}</span>
-                    <span className="text-purple-400 animate-pulse">:</span>
-                    <span className="text-slate-100">{pad(countdown.minutes)}</span>
-                    <span className="text-purple-400 animate-pulse">:</span>
-                    <span className="text-cyan-400">{pad(countdown.seconds)}</span>
-                  </>
-                )}
-              </div>
-
-            </div>
-
             {/* Studios & Genres Pills */}
             <div className="flex flex-wrap items-center gap-2">
               {studios.length > 0 && (
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-purple-500/10 border border-purple-500/25 text-purple-300 text-xs font-semibold">
-                  <Sparkles className="w-3 h-3 text-purple-400" />
                   <span>{studios.map(s => s.name).join(', ')}</span>
                 </div>
               )}
@@ -462,7 +434,11 @@ export function AnimeDetailModal({
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/30 text-orange-300 hover:text-orange-200 text-xs font-semibold transition-all text-center"
                 >
-                  <span className="w-2 h-2 rounded-full bg-orange-500 flex-shrink-0" />
+                  <img
+                    src="/favicons/crunchyroll.png"
+                    alt=""
+                    className="h-4 w-4 flex-shrink-0 rounded-[3px]"
+                  />
                   <span className="truncate">Crunchyroll</span>
                 </a>
 
@@ -473,7 +449,11 @@ export function AnimeDetailModal({
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-red-600/10 hover:bg-red-600/20 border border-red-500/30 text-red-300 hover:text-red-200 text-xs font-semibold transition-all text-center"
                 >
-                  <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
+                  <img
+                    src="/favicons/netflix.png"
+                    alt=""
+                    className="h-4 w-4 flex-shrink-0 rounded-[3px]"
+                  />
                   <span className="truncate">Netflix</span>
                 </a>
 
@@ -484,7 +464,11 @@ export function AnimeDetailModal({
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:text-rose-200 text-xs font-semibold transition-all text-center"
                 >
-                  <span className="w-2 h-2 rounded-full bg-rose-500 flex-shrink-0" />
+                  <img
+                    src="/favicons/muse-asia.jpg"
+                    alt=""
+                    className="h-4 w-4 flex-shrink-0 rounded-full object-cover"
+                  />
                   <span className="truncate">Muse Asia</span>
                 </a>
               </div>
